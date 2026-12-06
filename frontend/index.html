@@ -1,0 +1,242 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Uber Driver Finder</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+  <link rel="stylesheet" href="/static/css/styles.css">
+</head>
+<body>
+  <div id="app">
+    <header class="app-header">
+      <div class="brand">
+        <h1 class="brand-title">Uber Driver Finder</h1>
+        <span class="badge-status" id="sim-status-badge">Idle</span>
+      </div>
+      <nav class="tab-nav" role="tablist">
+        <button type="button" class="pill-tab active" data-tab="live" role="tab" aria-selected="true">Live Simulation</button>
+        <button type="button" class="pill-tab" data-tab="explorer" role="tab">H3 Explorer</button>
+        <button type="button" class="pill-tab" data-tab="comparison" role="tab">Search Comparison</button>
+      </nav>
+      <div class="header-actions" id="live-header-actions">
+        <button type="button" class="btn btn-primary btn-sm" id="btn-start">Start</button>
+        <button type="button" class="btn btn-secondary btn-sm" id="btn-pause">Pause</button>
+        <button type="button" class="btn btn-secondary btn-sm" id="btn-reset-sim">Reset</button>
+      </div>
+    </header>
+
+    <section id="panel-live" class="tab-panel active" role="tabpanel">
+      <div class="live-grid">
+        <div class="map-wrap">
+          <div id="map-live" class="map"></div>
+        </div>
+        <aside class="side-panel">
+          <div class="panel-block">
+            <h2 class="panel-title">Simulation</h2>
+            <label class="field">
+              <span class="field-label">Drivers</span>
+              <select id="cfg-drivers">
+                <option value="500">500</option>
+                <option value="1000">1,000</option>
+                <option value="5000">5,000</option>
+                <option value="10000">10,000</option>
+              </select>
+            </label>
+            <label class="field">
+              <span class="field-label">H3 resolution</span>
+              <input type="number" id="cfg-resolution" min="0" max="15" value="9">
+            </label>
+            <label class="field">
+              <span class="field-label">K-ring</span>
+              <input type="number" id="cfg-kring" min="0" max="5" value="1">
+            </label>
+            <label class="field">
+              <span class="field-label">Search radius (km)</span>
+              <input type="number" id="cfg-radius" min="0.5" max="20" step="0.5" value="3">
+            </label>
+            <label class="field checkbox-field">
+              <input type="checkbox" id="cfg-h3-grid" checked>
+              <span>H3 grid on search</span>
+            </label>
+          </div>
+          <div class="panel-block">
+            <h2 class="panel-title">Rider pickup</h2>
+            <p class="hint">Click the map to place pickup</p>
+            <div class="kv"><span>Lat</span><code id="rider-lat">—</code></div>
+            <div class="kv"><span>Lng</span><code id="rider-lng">—</code></div>
+            <div class="kv"><span>H3 cell</span><code id="rider-cell" class="cell-code">—</code></div>
+            <button type="button" class="btn btn-primary full" id="btn-find" disabled>Find Nearby Drivers</button>
+            <button type="button" class="btn btn-secondary full" id="btn-reset-ride">Reset Ride</button>
+          </div>
+          <div class="panel-block">
+            <h2 class="panel-title">Dispatch</h2>
+            <label class="field">
+              <span class="field-label">Offer behaviour</span>
+              <select id="cfg-offer-mode">
+                <option value="random">Automatic random</option>
+                <option value="accept">Always accept</option>
+                <option value="reject">Always reject</option>
+              </select>
+            </label>
+            <div class="dispatch-actions">
+              <button type="button" class="btn btn-primary btn-sm" id="btn-dispatch" disabled>Start Dispatch</button>
+              <button type="button" class="btn btn-secondary btn-sm" id="btn-accept" disabled>Accept offer</button>
+              <button type="button" class="btn btn-danger btn-sm" id="btn-reject" disabled>Reject offer</button>
+            </div>
+            <div id="dispatch-state" class="banner banner-tip">Select pickup and find drivers</div>
+          </div>
+        </aside>
+      </div>
+      <div class="metrics-row">
+        <div class="metric-card"><span class="metric-label">Cells searched</span><span class="metric-value" id="m-cells">—</span></div>
+        <div class="metric-card"><span class="metric-label">Retrieved</span><span class="metric-value" id="m-retrieved">—</span></div>
+        <div class="metric-card"><span class="metric-label">Candidates</span><span class="metric-value" id="m-candidates">—</span></div>
+        <div class="metric-card"><span class="metric-label">Search ms</span><span class="metric-value" id="m-search-ms">—</span></div>
+        <div class="metric-card"><span class="metric-label">Available</span><span class="metric-value" id="m-available">—</span></div>
+        <div class="metric-card"><span class="metric-label">Busy</span><span class="metric-value" id="m-busy">—</span></div>
+      </div>
+      <div class="bottom-row">
+        <div class="table-wrap">
+          <table class="data-table" id="candidates-table">
+            <thead>
+              <tr>
+                <th>Driver</th>
+                <th>Dist (km)</th>
+                <th>Vehicle</th>
+                <th>Status</th>
+                <th>ETA (sim)</th>
+                <th>Dispatch</th>
+              </tr>
+            </thead>
+            <tbody></tbody>
+          </table>
+        </div>
+        <div class="log-wrap">
+          <h3 class="log-title">Activity log</h3>
+          <ol class="activity-log" id="activity-log"></ol>
+        </div>
+      </div>
+    </section>
+
+    <section id="panel-explorer" class="tab-panel" role="tabpanel" hidden>
+      <div class="explorer-grid">
+        <div class="map-wrap">
+          <div id="map-explorer" class="map"></div>
+        </div>
+        <aside class="side-panel">
+          <div class="panel-block">
+            <h2 class="panel-title">H3 controls</h2>
+            <label class="field">
+              <span class="field-label">Resolution <span id="exp-res-val">9</span></span>
+              <input type="range" id="exp-resolution" min="0" max="15" value="9">
+            </label>
+            <label class="field">
+              <span class="field-label">K-ring</span>
+              <select id="exp-kring">
+                <option value="0">0</option>
+                <option value="1" selected>1</option>
+                <option value="2">2</option>
+                <option value="3">3</option>
+              </select>
+            </label>
+            <label class="field checkbox-field">
+              <input type="checkbox" id="exp-grid" checked>
+              <span>Show grid disk</span>
+            </label>
+            <label class="field checkbox-field">
+              <input type="checkbox" id="exp-neighbors" checked>
+              <span>Highlight neighbors</span>
+            </label>
+          </div>
+          <div class="panel-block">
+            <h2 class="panel-title">Cell info</h2>
+            <div class="kv"><span>Latitude</span><code id="exp-lat">—</code></div>
+            <div class="kv"><span>Longitude</span><code id="exp-lng">—</code></div>
+            <div class="kv"><span>Resolution</span><code id="exp-res">—</code></div>
+            <div class="kv"><span>Cell ID</span><code id="exp-cell" class="cell-code">—</code></div>
+            <div class="kv"><span>Center</span><code id="exp-center">—</code></div>
+            <div class="kv"><span>Neighbors</span><code id="exp-neighbor-count">—</code></div>
+            <div class="kv"><span>Drivers in cell</span><code id="exp-drivers-cell">—</code></div>
+            <div class="kv"><span>Drivers in neighbors</span><code id="exp-drivers-neigh">—</code></div>
+          </div>
+        </aside>
+      </div>
+    </section>
+
+    <section id="panel-comparison" class="tab-panel" role="tabpanel" hidden>
+      <div class="comparison-layout">
+        <div class="comparison-controls card">
+          <h2 class="panel-title">Run comparison</h2>
+          <div class="control-grid">
+            <label class="field">
+              <span class="field-label">Drivers</span>
+              <select id="cmp-drivers">
+                <option value="500">500</option>
+                <option value="1000">1,000</option>
+                <option value="5000">5,000</option>
+                <option value="10000">10,000</option>
+              </select>
+            </label>
+            <label class="field">
+              <span class="field-label">Radius (km)</span>
+              <input type="number" id="cmp-radius" value="3" min="0.5" step="0.5">
+            </label>
+            <label class="field">
+              <span class="field-label">H3 resolution</span>
+              <input type="number" id="cmp-resolution" value="9" min="0" max="15">
+            </label>
+            <label class="field">
+              <span class="field-label">K-ring</span>
+              <input type="number" id="cmp-kring" value="1" min="0" max="5">
+            </label>
+            <label class="field">
+              <span class="field-label">Pickup lat</span>
+              <input type="number" id="cmp-lat" step="0.0001" value="19.076">
+            </label>
+            <label class="field">
+              <span class="field-label">Pickup lng</span>
+              <input type="number" id="cmp-lng" step="0.0001" value="72.8777">
+            </label>
+          </div>
+          <button type="button" class="btn btn-primary" id="btn-compare">Run Comparison</button>
+          <p class="hint cmp-note" id="cmp-warning"></p>
+        </div>
+        <div class="cmp-map-wrap">
+          <div id="map-comparison" class="map cmp-map"></div>
+        </div>
+        <div class="cmp-results">
+          <div class="cmp-cards">
+            <div class="cmp-card">
+              <h3>Brute force</h3>
+              <ul class="cmp-metrics" id="cmp-bf"></ul>
+            </div>
+            <div class="cmp-card">
+              <h3>H3 search</h3>
+              <ul class="cmp-metrics" id="cmp-h3"></ul>
+            </div>
+            <div class="cmp-card highlight">
+              <h3>Summary</h3>
+              <ul class="cmp-metrics" id="cmp-summary"></ul>
+            </div>
+          </div>
+          <canvas id="cmp-chart" height="120"></canvas>
+        </div>
+      </div>
+    </section>
+  </div>
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js"></script>
+  <script src="/static/js/mapTiles.js"></script>
+  <script src="/static/js/api.js"></script>
+  <script src="/static/js/ws.js"></script>
+  <script src="/static/js/h3layers.js"></script>
+  <script src="/static/js/live.js"></script>
+  <script src="/static/js/explorer.js"></script>
+  <script src="/static/js/comparison.js"></script>
+  <script src="/static/js/app.js"></script>
+</body>
+</html>
